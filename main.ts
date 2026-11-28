@@ -41,3 +41,43 @@ const caps = {
 };
 
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+
+// Self-check: walk what we just shipped and fail loudly if any scorer cap is
+// exceeded, so a bad build surfaces here instead of at judging time.
+import { readdirSync, statSync } from 'node:fs';
+
+function tree(dir) {
+  let files = 0, bytes = 0, biggest = null;
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const s = statSync(p);
+    if (s.isDirectory()) {
+      const sub = tree(p);
+      files += sub.files; bytes += sub.bytes;
+      if (!biggest || sub.biggest.bytes > biggest.bytes) biggest = sub.biggest;
+    } else {
+      files++; bytes += s.size;
+      if (!biggest || s.size > biggest.bytes) biggest = { path: p, bytes: s.size };
+    }
+  }
+  return { files, bytes, biggest };
+}
+
+const appTree = tree(join(out, 'app'));
+const shotsTree = tree(join(out, 'screenshots'));
+const problems = [];
+if (appTree.files > caps.app_max_files) problems.push(`app files ${appTree.files} > ${caps.app_max_files}`);
+if (appTree.bytes > caps.app_max_bytes) problems.push(`app bytes ${appTree.bytes} > ${caps.app_max_bytes}`);
+if (shotsTree.files > caps.screenshots.max) problems.push(`screenshots ${shotsTree.files} > ${caps.screenshots.max}`);
+if (shotsTree.biggest && shotsTree.biggest.bytes > caps.screenshots.max_bytes)
+  problems.push(`screenshot ${shotsTree.biggest.path} ${shotsTree.biggest.bytes} > ${caps.screenshots.max_bytes}`);
+
+console.log(`dossier: ${statSync(join(out, 'dossier.json')).size} bytes`);
+console.log(`app: ${appTree.files} files, ${appTree.bytes} bytes (caps ${caps.app_max_files}/${caps.app_max_bytes})`);
+console.log(`screenshots: ${shotsTree.files} files, largest ${shotsTree.biggest?.bytes ?? 0} bytes (cap ${caps.screenshots.max_bytes})`);
+if (problems.length) {
+  console.error('CAP CHECK FAILED:\n  ' + problems.join('\n  '));
+  process.exitCode = 1;
+} else {
+  console.log('cap check: OK');
+}

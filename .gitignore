@@ -1,0 +1,12 @@
+# build output
+out/
+dossier.json
+
+# local screenshot helper (not part of the entry)
+shot.mjs
+
+# task brief (never committed)
+TASK.md
+
+node_modules/
+.DS_Store
